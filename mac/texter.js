@@ -10,7 +10,7 @@
 // - Reads ~/Library/Messages/chat.db read-only (needs Full Disk Access), never changes it.
 ObjC.import("Foundation");
 
-const VERSION = 15;
+const VERSION = 16;
 const SB_URL = "https://dapyzgcpzivaiiousifb.supabase.co";
 const SB_KEY = "sb_publishable_88FT9yvOdNhsr0TXETg8WQ_PooFMPlp"; // public by design, same as public/config.js
 const QUIET_FROM = 21, QUIET_UNTIL = 8;                           // local hours with no sending
@@ -576,9 +576,10 @@ function discover(){
   log(`discovery: ${blasts.length} group texts`);
 }
 
-// On request (qtaxmeta/recheck {requested_at, windows: [{from, to}], needles: [text]}): every text Eduard sent in those
-// windows whose body contains one of the needles, found through the conversation it sits in (so green SMS copies that
-// discover() missed count too). Writes who got it, never sends anything.
+// On request (qtaxmeta/recheck {requested_at, windows: [{from, to}], needles: [text], incoming?: true}): every text Eduard
+// sent in those windows (or, with incoming, every text he received) whose body contains one of the needles, found through
+// the one-on-one conversation it sits in (so green SMS copies that discover() missed count too). Writes who it was with,
+// never sends anything.
 function recheck(req){
   const needles = (req.needles || []).map(x => String(x).toLowerCase()).filter(Boolean), found = {};
   for (const w of (req.windows || []).slice(0, 12)){
@@ -589,7 +590,7 @@ function recheck(req){
       FROM message m JOIN chat_message_join cm ON cm.message_id = m.ROWID
       LEFT JOIN handle h ON h.ROWID = m.handle_id
       LEFT JOIN chat_handle_join j ON j.chat_id = cm.chat_id LEFT JOIN handle h2 ON h2.ROWID = j.handle_id
-      WHERE m.is_from_me = 1 AND m.associated_message_type = 0 AND ${MS} BETWEEN ${from} AND ${to}
+      WHERE m.is_from_me = ${req.incoming ? 0 : 1} AND m.associated_message_type = 0 AND ${MS} BETWEEN ${from} AND ${to}
         AND (SELECT COUNT(*) FROM chat_handle_join j3 WHERE j3.chat_id = cm.chat_id) = 1`).forEach(r => {
       const t = bodyText(r).toLowerCase(), d = last10(r.handle);
       if (d.length < 10 || !needles.some(n => t.includes(n))) return;
@@ -601,7 +602,7 @@ function recheck(req){
   const list = Object.keys(found).map(d => ({phone: found[d].phone, name: names[d] || "",
     dates: Array.from(new Set(found[d].at)).sort(), services: Object.keys(found[d].svc)}));
   mergeDoc("qtaxmeta", "recheck", {done_at: nowIso(), found: list});
-  log(`recheck: ${list.length} people`);
+  log(`recheck${req.incoming ? " (incoming)" : ""}: ${list.length} people`);
 }
 
 // ---------- 5. On request: last week's conversations to a file on Eduard's Desktop (never to the database) ----------
