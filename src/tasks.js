@@ -11,6 +11,7 @@
   const SRC = {text: ["Text", "info"], call: ["Call", "amber"], email: ["Email", "plain"], callback: ["Call back", "red"], qtax: ["Quarterly taxes", "amber"], health: ["Site check", "red"]};
   const CAT = [["client", "Clients"], ["qtax", "Quarterly taxes"], ["insurer", "Insurance companies and partners"], ["bills", "Bills"], ["personal", "Personal"], ["", "Other"]];
   let db = null, items = [];
+  const TEXTING = new Set(["text", "call", "callback"]);   // texting to-dos (Mac scans, missed calls) live in the texting project now
   // Six tabs no longer fit a phone: let the tab row scroll sideways instead of widening the page.
   document.head.insertAdjacentHTML("beforeend", `<style>header.top{grid-template-columns:minmax(0,1fr)}.bar .tabs{min-width:0;max-width:100%;flex:0 1 auto;overflow-x:auto}</style>`);
 
@@ -74,6 +75,6 @@
     for (let i = 0; i < 80 && !mount(); i++) await new Promise(r => setTimeout(r, 100));
     db = await window.claude?.use?.("db");
     if (!db) return;
-    db.collection("tasks").onSnapshot(s => { items = s.docs.map(d => ({id: d.id, ...d.data()})); render(); }, () => {});
+    db.collection("tasks").onSnapshot(s => { items = s.docs.map(d => ({id: d.id, ...d.data()})).filter(t => !TEXTING.has(t.source)); render(); }, () => {});
   })();
 })();

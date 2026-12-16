@@ -1,5 +1,5 @@
-// Universal search: one box that finds a client, SOS business, Qtax person, to-do, email (waiting or received), invoice or document
-// by name, phone, email, license, UBI, policy number or certificate holder. A magnifier button next to Policies / SOS / Qtax
+// Universal search: one box that finds a client, SOS business, to-do, email (waiting or received), invoice or document
+// by name, phone, email, license, UBI, policy number or certificate holder. A magnifier button next to Policies / SOS
 // (or the "/" key) opens it in the side sheet; tapping a result jumps to it.
 // Kept out of src/app.html, which the L&I routine overwrites; build.mjs loads this after the app. It only reads.
 (() => {
@@ -7,7 +7,7 @@
   const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const low = s => String(s ?? "").toLowerCase();
   const dig = s => String(s ?? "").replace(/\D/g, "");
-  const data = {clients: [], sos: [], qtax: [], tasks: [], outbox: [], files: [], invoices: [], mail: []};
+  const data = {clients: [], sos: [], tasks: [], outbox: [], files: [], invoices: [], mail: []};
   const LIMIT = 8;
   let open = false;
 
@@ -42,10 +42,7 @@
     for (const b of data.sos) if (has([b.name, b.ubi, b.sos?.name]))
       out.push({group: "SOS businesses", title: b.sos?.name || b.name, sub: [b.ubi && "UBI " + b.ubi, b.sos?.status].filter(Boolean).join(" · "),
         go: () => { q('[data-mode="sos"]')?.click(); window.sosOpen?.(b.id); }});
-    for (const p of data.qtax) if (has([p.name, p.phone, p.notes]))
-      out.push({group: "Qtax", title: p.name || p.phone, sub: [p.phone, p.active === false && "removed from the list", p.do_not_text && "do not text"].filter(Boolean).join(" · "),
-        go: () => { q("[data-qmode]")?.click(); setTimeout(() => { const s = q("#qq"); if (s){ s.value = p.name || dig(p.phone).slice(-10); s.dispatchEvent(new Event("input", {bubbles: true})); } }, 50); }});
-    for (const k of data.tasks) if (has([k.who, k.phone, k.title, k.detail, k.email]))
+    for (const k of data.tasks) if (!["text", "call", "callback"].includes(k.source) && has([k.who, k.phone, k.title, k.detail, k.email]))
       out.push({group: "To do", title: k.title || k.who, sub: [k.who, k.status === "done" ? "done" : "open"].filter(Boolean).join(" · "),
         go: () => { q('[data-mode="policies"]')?.click(); q("#tab-tasks")?.click(); setTimeout(() => q(`[data-task="${CSS.escape(k.id)}"]`)?.scrollIntoView({block: "center"}), 80); }});
     for (const o of data.outbox) if (has([o.subject, o.client_name, ...(o.to || [])]))

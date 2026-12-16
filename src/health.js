@@ -2,15 +2,15 @@
 // Green when all is well; red chips name what's late, so a stopped check or a Mac that went to sleep never goes unnoticed.
 // Kept out of src/app.html, which the L&I routine overwrites; build.mjs loads this after the app.
 // Reads (never writes): clients[].lni.checked_at (L&I check), meta/status.checked_at (email check), sosmeta/status.checked_at (SOS),
-// qtaxmeta/mac.seen_at (Mac texter heartbeat), meta/backup.at (nightly backup), and outbox/texts for sends stuck mid-way.
+// meta/backup.at (nightly backup), and outbox for emails stuck mid-way.
 (() => {
   const q = s => document.querySelector(s);
   const h = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
   const HOUR = 3600e3, MIN = 60e3;
   // How old each one may get before it counts as late. The L&I check runs 8:50, 12:50 and 5:50 Pacific, so overnight is the longest gap (15 h).
-  const LATE = {lni: 16 * HOUR, mail: 16 * HOUR, sos: 8 * 24 * HOUR, mac: 20 * MIN, backup: 30 * HOUR};
-  const STUCK = {outbox: 5 * MIN, texts: 15 * MIN};
-  const data = {clients: [], meta: {}, sos: {}, mac: null, backup: null, outbox: [], texts: []};
+  const LATE = {lni: 16 * HOUR, mail: 16 * HOUR, sos: 8 * 24 * HOUR, backup: 30 * HOUR};
+  const STUCK = {outbox: 5 * MIN};
+  const data = {clients: [], meta: {}, sos: {}, backup: null, outbox: []};
   let open = false;
 
   document.head.insertAdjacentHTML("beforeend", `<style>
@@ -39,15 +39,11 @@
       {k: "lni", label: "L&I check", at: lni, fix: "The L&I check hasn't run. Your L&I statuses may be out of date."},
       {k: "mail", label: "Email check", at: data.meta.checked_at, fix: "The email check hasn't run."},
       {k: "sos", label: "SOS check", at: data.sos.checked_at, fix: "The weekly SOS check hasn't run."},
-      {k: "mac", label: "Mac texter", at: data.mac?.seen_at, fix: "Your Mac texter isn't checking in. Texts, replies and missed calls wait until the Mac is on and awake."},
       {k: "backup", label: "Backup", at: data.backup?.at, fix: "The nightly backup hasn't run."}
     ].map(x => ({...x, bad: late(x.at, x.k)}));
     if (data.backup?.error) Object.assign(out.find(x => x.k === "backup"), {bad: true, fix: `The last backup failed: ${data.backup.error}`});
-    if (data.mac?.error) out.push({k: "macerr", label: "Mac texter error", at: data.mac.seen_at, bad: true, fix: data.mac.error});
     const stuckOut = data.outbox.filter(x => x.status === "unsure" || (x.status === "sending" && Date.now() - new Date(x.claimed_at || x.created_at || 0) > STUCK.outbox));
-    const stuckTxt = data.texts.filter(x => x.status === "unsure" || (x.status === "sending" && Date.now() - new Date(x.claimed_at || x.approved_at || 0) > STUCK.texts));
     if (stuckOut.length) out.push({k: "outbox", label: `${stuckOut.length} email${stuckOut.length > 1 ? "s" : ""} to check`, bad: true, fix: "An email may or may not have gone out. Open the Outbox and tell it what your Sent mail shows."});
-    if (stuckTxt.length) out.push({k: "texts", label: `${stuckTxt.length} text${stuckTxt.length > 1 ? "s" : ""} to check`, bad: true, fix: "A text may or may not have gone out. Open Qtax to see which."});
     return out;
   }
 
@@ -75,7 +71,7 @@
     const db = await window.claude?.use?.("db"); if (!db) return;
     const list = (col, key) => db.collection(col).onSnapshot(s => { data[key] = s.docs.map(d => ({id: d.id, ...d.data()})); render(); }, () => {});
     const doc = (path, key) => db.doc(path).onSnapshot(s => { data[key] = s.exists ? s.data() : (key === "meta" || key === "sos" ? {} : null); render(); }, () => {});
-    list("clients", "clients"); list("outbox", "outbox"); list("texts", "texts");
-    doc("meta/status", "meta"); doc("sosmeta/status", "sos"); doc("qtaxmeta/mac", "mac"); doc("meta/backup", "backup");
+    list("clients", "clients"); list("outbox", "outbox");
+    doc("meta/status", "meta"); doc("sosmeta/status", "sos"); doc("meta/backup", "backup");
   })();
 })();
