@@ -1,5 +1,5 @@
 // Getting around (review of 2026-11-11): Today as the home for everything, one Email page (Outbox + Inbox),
-// the list filter only where it works, the health line out of the header, and SOS / Qtax / invoices on the client card.
+// the list filter only where it works, the health line out of the header, and SOS / invoices on the client card.
 // Only adds UI around the app's own tabs and reads data; the one thing it writes is nothing. Styles are in src/nav.css.
 // Kept out of src/app.html, which the L&I routine overwrites; build.mjs loads this last, after src/look.js.
 (() => {
@@ -10,46 +10,21 @@
   const last10 = p => String(p || "").replace(/\D/g, "").slice(-10);
   const ymd = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   const plural = (n, one, many) => `${n} ${n === 1 ? one : many || one + "s"}`;
-  const data = {tasks: [], outbox: [], mail: [], qtax: [], qtaxq: [], texts: [], sos: [], invoices: []};
+  const data = {tasks: [], outbox: [], mail: [], sos: [], invoices: []};
 
-  // ---- Quarterly taxes: the quarter being filed is the one that just ended (same rule as src/qtax.js) ----
-  const filingQuarter = (d = new Date()) => { let y = d.getFullYear(), n = Math.floor(d.getMonth() / 3); if (!n){ n = 4; y--; } return `${y}-Q${n}`; };
-  const qKey = k => "q_" + k.replace("-", "");
-  function qtaxDue(k){
-    const d = new Date(+k.slice(0, 4), +k.slice(-1) * 3 + 1, 0);
-    while (d.getDay() === 0 || d.getDay() === 6) d.setDate(d.getDate() + 1);
-    return d;
-  }
-  function qtaxCounts(){
-    const k = filingQuarter(), amt = Object.fromEntries(data.qtaxq.map(a => [a.id, a]));
-    const st = p => (p[qKey(k)] || {}).status || "";
-    const sent = p => { const a = amt[`${p.id}_${k}`] || {}; return st(p) === "received" || ["unconfirmed", "confirmed", "unclear"].includes(a.reported_status) || (a.income !== undefined && a.income !== ""); };
-    const active = data.qtax.filter(p => p.active !== false);
-    const textable = new Set(active.filter(p => !p.do_not_text).map(p => p.id));
-    return {k, toFile: active.filter(p => !["filed", "paid"].includes(st(p)) && sent(p)).length,
-      drafts: data.texts.filter(t => t.status === "draft" && (t.quarter || k) === k && textable.has(t.client_id)).length,
-      unsure: data.texts.filter(t => t.status === "unsure").length};
-  }
   const sosKind = b => { try { return window.sosAssess ? window.sosAssess(b).k : ""; } catch { return ""; } };
 
   // ---- Today: "Waiting on you" for the whole desk, at the top ----
   // Each row is one place to go, with its count. Rows with nothing waiting are left out.
   function homeRows(){
     const rows = [];
-    const open = data.tasks.filter(t => t.status !== "done");
-    const calls = open.filter(t => t.source === "call" || t.source === "callback").length, urgent = open.filter(t => t.urgent).length;
-    if (open.length) rows.push({n: open.length, label: "To do", sub: [calls && plural(calls, "call") + " to return", urgent && `${urgent} urgent`].filter(Boolean).join(" · "), red: !!(calls || urgent), go: "#tab-tasks"});
+    const open = data.tasks.filter(t => t.status !== "done" && !["text", "call", "callback"].includes(t.source));
+    const urgent = open.filter(t => t.urgent).length;
+    if (open.length) rows.push({n: open.length, label: "To do", sub: urgent ? `${urgent} urgent` : "", red: !!urgent, go: "#tab-tasks"});
     const approve = data.outbox.filter(o => ["pending", "failed"].includes(o.status)).length, check = data.outbox.filter(o => ["unsure", "sending"].includes(o.status)).length;
     let inbox = 0; try { inbox = window.inboxList ? window.inboxList().length : 0; } catch {}
     if (approve || check || inbox) rows.push({n: approve + check + inbox, label: "Email",
       sub: [approve && `${approve} to approve`, check && `${check} to check`, inbox && `${inbox} new from carriers and L&I`].filter(Boolean).join(" · "), red: !!check, go: "#tab-email"});
-    const qt = qtaxCounts();
-    if (qt.toFile || qt.drafts || qt.unsure){
-      const due = qtaxDue(qt.k), late = due < new Date(new Date().setHours(0, 0, 0, 0));
-      rows.push({n: qt.toFile + qt.drafts + qt.unsure, label: `Quarterly taxes Q${qt.k.slice(-1)}`,
-        sub: [qt.toFile && `${qt.toFile} to file`, qt.drafts && `${plural(qt.drafts, "text")} to send`, qt.unsure && `${plural(qt.unsure, "text")} to check`,
-          qt.toFile && `${late ? "was due" : "due"} ${due.toLocaleDateString("en-US", {month: "short", day: "numeric"})}`].filter(Boolean).join(" · "), red: !!(qt.toFile && late) || !!qt.unsure, go: "[data-qmode]"});
-    }
     const mine = data.sos.filter(b => b.followup?.status !== "Not our client anymore");
     const del = mine.filter(b => sosKind(b) === "delinquent").length, rep = mine.filter(b => sosKind(b) === "due").length;
     if (del || rep) rows.push({n: del + rep, label: "SOS status", sub: [del && `${del} delinquent`, rep && plural(rep, "annual report") + " due"].filter(Boolean).join(" · "), red: !!del, go: '[data-mode="sos"]'});
@@ -126,14 +101,6 @@
       out.push(`<div class="pol"><span><b>Secretary of State</b> <span class="chip ${tone}">${h(a.text)}</span>${biz.sos?.ar_due && window.fd ? `<br><span class="notice">Annual report due ${h(window.fd(biz.sos.ar_due))}</span>` : ""}</span>
         <button class="btn ghost" type="button" data-also-sos="${h(biz.id)}">Open</button></div>`);
     }
-    const phone = last10(c.contact?.phone);
-    const person = phone.length === 10 && data.qtax.find(p => last10(p.phone) === phone);
-    if (person){
-      const k = filingQuarter(), s = (person[qKey(k)] || {}).status || "";
-      const word = {"": "Not asked yet", asked: "Asked, waiting for income", received: "Sent income, to file", filed: "Filed", paid: "Paid"}[s] || s;
-      out.push(`<div class="pol"><span><b>Quarterly taxes</b> <span class="chip ${s === "received" ? "red" : s === "filed" || s === "paid" ? "ok" : "plain"}">Q${k.slice(-1)} ${k.slice(0, 4)}: ${h(word)}</span>${person.active === false ? ` <span class="chip plain">removed from the list</span>` : ""}</span>
-        <button class="btn ghost" type="button" data-also-qtax="${h(person.name || phone)}">Open</button></div>`);
-    }
     const inv = data.invoices.filter(v => v.status === "unpaid" && (same(v.customer, c.name) || same(v.customer, c.contact?.name)));
     if (inv.length) out.push(`<div class="pol"><span><b>Invoices not paid</b> <span class="chip ${inv.some(v => v.due && v.due < ymd()) ? "red" : "amber"}">${money(inv.reduce((s, v) => s + Number(v.balance || 0), 0))}</span>
         <br><span class="notice">${inv.map(v => `#${h(v.number)}${v.description ? " " + h(v.description) : ""}`).join(" · ")}</span></span>
@@ -149,8 +116,6 @@
     const t = e.target, p = q("#panel"); if (!t.closest || !p) return;
     const j = t.closest("[data-jump]"); if (j){ JUMPS[+j.dataset.jump][1](p)?.scrollIntoView({block: "start", behavior: "smooth"}); return; }
     const s = t.closest("[data-also-sos]"); if (s){ const id = s.dataset.alsoSos; q('[data-mode="sos"]')?.click(); window.sosOpen?.(id); return; }
-    const x = t.closest("[data-also-qtax]"); if (x){ const name = x.dataset.alsoQtax; window.closeSheet?.(); q("[data-qmode]")?.click();
-      setTimeout(() => { const f = q("#qq"); if (f){ f.value = name; f.dispatchEvent(new Event("input", {bubbles: true})); } }, 80); return; }
     if (t.closest("[data-also-inv]")){ window.closeSheet?.(); q("#tab-invoices")?.click(); scrollTo(0, 0); }
   });
 

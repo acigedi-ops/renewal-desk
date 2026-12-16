@@ -1,6 +1,6 @@
 // Client timeline: one history per client in the client sheet's "Notes and history" card, newest first.
 // Pulls together notes (including calls and status changes the app logs), COIs issued, documents added, emails from the Outbox,
-// insurance emails found by the email check, to-dos (texts, calls, carrier emails), L&I problems and renewal steps.
+// insurance emails found by the email check, to-dos (carrier emails and others), L&I problems and renewal steps.
 // Kept out of src/app.html, which the L&I routine overwrites; build.mjs loads this after the app. It only reads; it never writes.
 (() => {
   const q = s => document.querySelector(s);
@@ -12,7 +12,7 @@
   const KIND = {note: ["Note", "plain"], call: ["Call", "amber"], status: ["Status", "info"], text: ["Text", "info"], email: ["Email", "plain"],
     coi: ["COI", "ok"], doc: ["Document", "ok"], lni: ["L&I", "red"], fixed: ["L&I", "ok"], renewal: ["Renewal", "ok"], task: ["To do", "amber"], mail: ["Email in", "plain"]};
   const STEP = {quoted: "Renewal quoted / sent to client", issued: "New policy or bond issued", sent: "Sent to L&I", onlni: "Shows on L&I"};
-  const data = {outbox: [], tasks: [], todo: [], renewals: [], files: [], texts: [], mail: []};
+  const data = {outbox: [], tasks: [], todo: [], renewals: [], files: [], mail: []};
   const SHOW = 12;
   let current = null, all = false;
 
@@ -40,12 +40,11 @@
     }
     for (const m of data.mail) if (m.client_id === c.id || (m.client && String(m.client).toLowerCase() === name))
       add(m.date, "mail", `${m.subject || ""}${m.summary ? "\n" + m.summary : ""}`, m.link);
-    for (const t of data.tasks) if (t.client_id === c.id || (phone && last10(t.phone) === phone)){
+    for (const t of data.tasks) if (!["text", "call", "callback"].includes(t.source) && (t.client_id === c.id || (phone && last10(t.phone) === phone))) {
       const k = t.source === "text" ? "text" : t.source === "call" || t.source === "callback" ? "call" : "task";
       add(t.at || t.created_at, k, `${t.title || ""}${t.detail ? "\n" + t.detail : ""}`, t.link);
       if (t.status === "done" && t.done_at) add(t.done_at, "task", `Done: ${t.title || ""}`);
     }
-    if (phone) for (const t of data.texts) if (last10(t.phone) === phone && t.sent_at) add(t.sent_at, "text", `Text sent: ${t.body || ""}`);
     for (const t of data.todo) if (t.client_id === c.id){
       add(t.first_seen, "lni", t.title + (t.detail ? "\n" + t.detail : ""));
       if (t.done_at) add(t.done_at, "fixed", `Resolved: ${t.title}`);
